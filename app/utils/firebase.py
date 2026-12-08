@@ -85,7 +85,7 @@ def get_firestore_db():
 
 # --- Firestore CRUD Helper Functions ---
 
-def save_document(collection_name, doc_id, data):
+def save_document(collection_name, doc_id, data, merge=False):
     """
     Create or overwrite a document in Firestore.
     """
@@ -93,7 +93,7 @@ def save_document(collection_name, doc_id, data):
     if not db:
         raise RuntimeError("Firestore DB client is not initialized.")
     doc_ref = db.collection(collection_name).document(doc_id)
-    doc_ref.set(data)
+    doc_ref.set(data, merge=merge)
     return doc_id
 
 def get_document(collection_name, doc_id):
@@ -130,13 +130,13 @@ def get_collection_documents(collection_name):
 
 def update_document(collection_name, doc_id, updates):
     """
-    Update specific fields of an existing document in Firestore.
+    Update specific fields of an existing document in Firestore (uses set merge=True for resilience).
     """
     db = get_firestore_db()
     if not db:
         raise RuntimeError("Firestore DB client is not initialized.")
     doc_ref = db.collection(collection_name).document(doc_id)
-    doc_ref.update(updates)
+    doc_ref.set(updates, merge=True)
     return True
 
 def delete_document(collection_name, doc_id):

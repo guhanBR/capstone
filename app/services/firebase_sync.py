@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from app import db
-from app.utils.firebase import get_firestore_db, get_collection_documents, save_document
+from app.utils.firebase import get_firestore_db, get_collection_documents, save_document, update_document
 from app.models.category import Category
 from app.models.product import Product
 from app.models.user import User
@@ -309,4 +309,154 @@ def push_local_to_firestore():
     except Exception as e:
         logger.error(f"Error pushing data to Firebase Firestore: {e}")
         return False
+
+
+# ==========================================
+# Real-Time Individual Entity Sync Functions
+# ==========================================
+
+def sync_order_to_firestore(order_or_id):
+    """
+    Push a single order and its items in real-time to Firebase Firestore.
+    Fault-tolerant: failures are safely logged and will never break the caller.
+    """
+    try:
+        db_firestore = get_firestore_db()
+        if not db_firestore:
+            return False
+
+        if isinstance(order_or_id, int):
+            order = db.session.get(Order, order_or_id)
+        else:
+            order = order_or_id
+
+        if not order:
+            return False
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        items_data = [
+            {
+                'product_id': item.product_id,
+                'product_name': item.product_name,
+                'sku': item.sku,
+                'quantity': item.quantity,
+                'unit_price': float(item.unit_price),
+                'subtotal': float(item.subtotal)
+            }
+            for item in order.items
+        ]
+
+        doc_data = {
+            'id': f"ord_{order.id}",
+            'sql_id': order.id,
+            'order_number': order.order_number,
+            'user_id': order.user_id,
+            'customer_name': order.user.name if order.user else 'Customer',
+            'customer_email': order.user.email if order.user else '',
+            'subtotal': float(order.subtotal),
+            'discount': float(order.discount),
+            'shipping_charge': float(order.shipping_charge),
+            'total_amount': float(order.total_amount),
+            'payment_method': order.payment_method,
+            'payment_status': order.payment_status,
+            'order_status': order.order_status,
+            'items': items_data,
+            'created_at': order.created_at.isoformat() if order.created_at else now_iso
+        }
+
+        save_document('orders', f"ord_{order.id}", doc_data, merge=True)
+        logger.info(f"[Firebase Sync] Order {order.order_number} (ord_{order.id}) pushed to Firestore.")
+        return True
+    except Exception as e:
+        logger.warning(f"[Firebase Sync] Non-critical error syncing order to Firestore: {e}")
+        return False
+
+
+def sync_order_status_to_firestore(order_id, new_status, payment_status=None):
+    """
+    Update order status and payment status in Firestore in real-time.
+    """
+    try:
+        db_firestore = get_firestore_db()
+        if not db_firestore:
+            return False
+
+        updates = {
+            'order_status': new_status,
+            'updated_at': datetime.now(timezone.utc).isoformat()
+        }
+        if payment_status:
+            updates['payment_status'] = payment_status
+
+        update_document('orders', f"ord_{order_id}", updates)
+        logger.info(f"[Firebase Sync] Order ord_{order_id} status updated to '{new_status}' in Firestore.")
+        return True
+    except Exception as e:
+        logger.warning(f"[Firebase Sync] Non-critical error updating order status in Firestore: {e}")
+        return False
+
+
+def sync_product_stock_to_firestore(product_id, new_stock):
+    """
+    Update product stock quantity in Firestore in real-time.
+    """
+    try:
+        db_firestore = get_firestore_db()
+        if not db_firestore:
+            return False
+
+        product = db.session.get(Product, product_id)
+        doc_id = product.sku if (product and product.sku) else f"prod_{product_id}"
+        update_document('products', doc_id, {
+            'stock_quantity': new_stock,
+            'updated_at': datetime.now(timezone.utc).isoformat()
+        })
+        logger.info(f"[Firebase Sync] Product {doc_id} stock updated to {new_stock} in Firestore.")
+        return True
+    except Exception as e:
+        logger.warning(f"[Firebase Sync] Non-critical error syncing product stock to Firestore: {e}")
+        return False
+
+
+def sync_user_to_firestore(user_or_id):
+    """
+    Sync a newly registered user account to Firestore.
+    """
+    try:
+        db_firestore = get_firestore_db()
+        if not db_firestore:
+            return False
+
+        if isinstance(user_or_id, int):
+            user = db.session.get(User, user_or_id)
+        else:
+            user = user_or_id
+
+        if not user:
+            return False
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        plain_hint = "Admin@12345" if user.role == 'admin' else ("Manager@12345" if user.role == 'manager' else ("Employee@12345" if user.role == 'employee' else "Customer@123"))
+
+        doc_data = {
+            'id': f"usr_{user.id}",
+            'sql_id': user.id,
+            'name': user.name,
+            'email': user.email,
+            'phone': user.phone,
+            'role': user.role,
+            'status': user.status,
+            'password_hash': user.password_hash,
+            'credentials_note': f"Login Email: {user.email} | Default Password: {plain_hint}",
+            'theme_preference': user.theme_preference,
+            'created_at': user.created_at.isoformat() if user.created_at else now_iso
+        }
+
+        save_document('users', f"usr_{user.id}", doc_data, merge=True)
+        logger.info(f"[Firebase Sync] User {user.email} (usr_{user.id}) pushed to Firestore.")
+        return True
+    except Exception as e:
+        logger.warning(f"[Firebase Sync] Non-critical error syncing user to Firestore: {e}")
+        return False
+
 

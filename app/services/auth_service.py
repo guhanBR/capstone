@@ -44,6 +44,14 @@ class AuthService:
                 db.session.add(cart)
 
             db.session.commit()
+
+            # Real-time sync to Firebase Firestore
+            try:
+                from app.services.firebase_sync import sync_user_to_firestore
+                sync_user_to_firestore(user)
+            except Exception as fe:
+                pass
+
             return True, "Registration successful!", user
         except Exception as e:
             db.session.rollback()

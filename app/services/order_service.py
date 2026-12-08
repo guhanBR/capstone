@@ -115,6 +115,17 @@ class OrderService:
             db.session.add(notif)
 
             db.session.commit()
+
+            # Real-time sync to Firebase Firestore
+            try:
+                from app.services.firebase_sync import sync_order_to_firestore, sync_product_stock_to_firestore
+                sync_order_to_firestore(order)
+                for item in order.items:
+                    if item.product:
+                        sync_product_stock_to_firestore(item.product.id, item.product.stock_quantity)
+            except Exception as fe:
+                pass
+
             return True, "Order placed successfully!", order
         except Exception as e:
             db.session.rollback()
@@ -198,6 +209,15 @@ class OrderService:
             db.session.add(notif)
 
             db.session.commit()
+
+            # Real-time sync to Firebase Firestore
+            try:
+                from app.services.firebase_sync import sync_order_to_firestore, sync_product_stock_to_firestore
+                sync_order_to_firestore(order)
+                sync_product_stock_to_firestore(product.id, product.stock_quantity)
+            except Exception as fe:
+                pass
+
             return True, "Order placed successfully!", order
         except Exception as e:
             db.session.rollback()
@@ -248,6 +268,18 @@ class OrderService:
             db.session.add(notif)
 
             db.session.commit()
+
+            # Real-time sync to Firebase Firestore
+            try:
+                from app.services.firebase_sync import sync_order_status_to_firestore, sync_product_stock_to_firestore
+                sync_order_status_to_firestore(order.id, new_status, order.payment_status)
+                if new_status == ORDER_STATUS_CANCELLED:
+                    for item in order.items:
+                        if item.product:
+                            sync_product_stock_to_firestore(item.product.id, item.product.stock_quantity)
+            except Exception as fe:
+                pass
+
             log_audit(admin_id, 'UPDATE_STATUS', 'Order', order.id, f"Order {order.order_number} status changed from {old_status} to {new_status}")
             return True, f"Order status updated to {new_status}."
         except Exception as e:

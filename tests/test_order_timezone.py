@@ -149,26 +149,21 @@ def test_order_creation_timestamp_and_display(app_and_client):
         expected_ist_detail_banner = order.created_at_ist.strftime('%d %b %Y, %I:%M %p')
 
     # 3. Test Admin -> Orders displays the correct IST time
-    with client.session_transaction() as sess:
-        sess['_user_id'] = str(admin.id)
-        sess['_fresh'] = True
-
+    client.post('/auth/login', data={'email': admin.email, 'password': 'Admin@123'}, follow_redirects=True)
     admin_res = client.get('/admin/orders')
     assert admin_res.status_code == 200
     assert order_num.encode('utf-8') in admin_res.data
     assert expected_ist_display.encode('utf-8') in admin_res.data
 
     # 4. Test Customer -> Orders displays the correct IST time
-    with client.session_transaction() as sess:
-        sess['_user_id'] = str(customer.id)
-        sess['_fresh'] = True
-
+    client.get('/auth/logout', follow_redirects=True)
+    client.post('/auth/login', data={'email': customer.email, 'password': 'Cust@123'}, follow_redirects=True)
     cust_res = client.get('/orders/')
     assert cust_res.status_code == 200
     assert order_num.encode('utf-8') in cust_res.data
     assert expected_ist_display.encode('utf-8') in cust_res.data
 
     # 5. Test Customer -> Order Detail displays correct IST time in both locations
-    detail_res = client.get(f'/orders/{order_num}')
+    detail_res = client.get(f'/orders/{order_num}?confirmed=1')
     assert detail_res.status_code == 200
     assert expected_ist_detail_banner.encode('utf-8') in detail_res.data
